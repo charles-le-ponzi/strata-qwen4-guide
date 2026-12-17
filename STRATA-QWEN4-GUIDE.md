@@ -149,6 +149,33 @@ shells and other Strata instances.
   (initial size = maximum size). System-managed page files grow on demand, and the engine
   samples only the current allocation. On Linux, keep enough free RAM and swap.
 
+## 8. Watchdogs, stalls, and queues
+
+- **Knob map.** `STRATA_WATCHDOG_S` (engine, default 60): the engine ends itself on no
+  progress; 0 disables. `STRATA_WATCHDOG_IO_S` extends it while the file tier still reads.
+  `engine_silence_s` (config key, serve side, default 300): the server ends a silent
+  engine; 0 waits forever. `STRATA_ENGINE_STALL_S` (serve side, default 90): frozen-engine
+  kill AND the threshold at which a "request has waited for a free slot" warning prints;
+  0 disables both.
+- **Env layering pitfall.** The config `env` block reaches ONLY the engine process.
+  Serve-layer knobs read the launcher process environment at import; set them in the
+  launcher script or shell, or they silently keep their defaults.
+- **Queue.** `max_queue` caps pending admissions above the batch slots. `queue_timeout`
+  bounds a queue wait (429 on expiry): upstream validates 0.1..600 s and requires
+  `max_queue`; unset means queue forever.
+- **Parking is gated on FREE physical RAM**, not on the page file or the cache budget.
+  Skipped parking becomes full prompt re-reads next turn. Steady evictions under load
+  mean commit or free-RAM pressure: cap other memory consumers (VMs, containers) and
+  raise the fixed-size page file / swap.
+- **Restart only for a config change.** Before relaunching, check the port is not already
+  owned (a concurrent manual restart makes your launch fail and can kill the other server
+  mid-start). After relaunch, verify exactly one port owner with the expected command line.
+- **Measuring under load.** The pain point at fan-out is time-to-first-token (queue plus
+  prefill), not eviction noise. Probe with N concurrent unique cold prompts plus one short
+  prompt fired mid-flight, and record client-observed first-token time per request.
+  Per-stream decode roughly halves at 8 concurrent streams versus solo. Run-to-run variance
+  on a memory-tight box is large: do not conclude from a single probe run.
+
 ---
 
 Config file: `strata-qwen4-35b-a3b-iq3xxs-4streams.linux.json` (4 streams, 256k per slot,
